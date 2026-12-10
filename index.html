@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Board: Q to F</title>
+<meta name="claude:search" content="A minimalist Snakes and Ladders board for the Markov chain. Press Play and each square shows the chance of being there after this roll (Q to the power n) and the running total, which grows into the fundamental matrix F. The board ends with the average number of rolls to finish. Light pink background, ivory squares, olive and rose." />
+<style>
+  /* VOICE: quiet, minimal. IDEA: the printed board itself, each square a little counter.
+     PICTURE: the 10 x 10 board. COLOUR: ivory, pale pink, olive, rose-brown ink.
+     TYPE: system sans, mono numbers. LAYOUT: title, controls, board, total. */
+  :root { color-scheme: light; --bg:#F4E2E4; --ink:#5E3A40; --ink2:#8A5A62; --pale:#F4E2E4; --dusty:#E8C0C5; --olive:#B5C49A; --olive-d:#6F8150; --rose:#B56B77; }
+  * { box-sizing:border-box; min-width:0; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.45 "IBM Plex Sans Condensed","IBM Plex Sans Condensed",system-ui,sans-serif; overflow-x:clip; }
+  .wrap { max-width:1240px; margin:0 auto; padding:clamp(16px,3vw,36px) max(3vw,12px); display:flex; flex-direction:column; gap:16px; }
+  h1 { font-size:clamp(30px,4.4vw,54px); line-height:1.08; margin:0; text-align:center; }
+  h1 span { color:var(--rose); }
+  @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+  body, button, select { font-variant-numeric:tabular-nums; }
+  @font-face { font-family:"IBM Plex Sans Condensed"; font-weight:400; font-style:normal; font-display:swap; src:url("fonts/plex-400.woff2") format("woff2"); }
+  @font-face { font-family:"IBM Plex Sans Condensed"; font-weight:500; font-style:normal; font-display:swap; src:url("fonts/plex-500.woff2") format("woff2"); }
+  @font-face { font-family:"IBM Plex Sans Condensed"; font-weight:600; font-style:normal; font-display:swap; src:url("fonts/plex-600.woff2") format("woff2"); }
+  @font-face { font-family:"IBM Plex Sans Condensed"; font-weight:700; font-style:normal; font-display:swap; src:url("fonts/plex-700.woff2") format("woff2"); }
+
+</style>
+</head>
+<body class="qonly">
+<div class="wrap">
+  <h1 id="title">I + Q + Q² + … on the board</h1>
+
+  <style>
+    .ctl { display:flex; flex-wrap:wrap; gap:10px 14px; align-items:center; justify-content:center; }
+    .ctl label { font-size:18px; color:var(--ink2); }
+    .ctl select, .ctl button { font:600 18px "IBM Plex Sans Condensed",system-ui,sans-serif; min-height:44px; padding:0 14px; border-radius:999px; border:1px solid var(--dusty); background:#fff; color:var(--ink); cursor:pointer; }
+    .ctl button.main { background:var(--olive-d); border-color:var(--olive-d); color:#fff; }
+    .ctl input[type=range] { width:min(340px,70vw); accent-color:var(--rose); height:44px; }
+    .ctl :focus-visible { outline:3px solid var(--rose); outline-offset:2px; }
+    .n { font:700 24px "IBM Plex Sans Condensed",system-ui,sans-serif; color:var(--rose); min-width:96px; text-align:left; }
+  </style>
+  <div class="ctl">
+    <label>Start <select id="start"></select></label>
+    <button id="play" class="main">&#9654; Play</button>
+    <button id="tog" aria-pressed="false">Show totals</button>
+    <input id="slider" type="range" min="0" max="121" value="0" aria-label="Rolls added" />
+    <span class="n" id="nlab">n = 0</span>
+  </div>
+  <div class="sum">
+    <div class="box"><div class="l" id="avgl">Average rolls to finish (F)</div><div class="v r" id="avg">–</div></div>
+  </div>
+
+  <style>
+    .board { display:grid; grid-template-columns:repeat(10,minmax(0,1fr)); gap:4px; }
+    .c { position:relative; aspect-ratio:1/1; border-radius:10px; background:#FBF8F1; border:1.5px solid #EBD3D6; padding:4px 5px; display:flex; flex-direction:column; justify-content:space-between; transition:background .25s; }
+    .c .id { font:700 clamp(12px,1.8vw,22px) "IBM Plex Sans Condensed",system-ui,sans-serif; color:var(--ink); display:flex; justify-content:space-between; }
+    .c .id i { font-style:normal; }
+    .c .id .up { color:var(--olive-d); } .c .id .dn { color:var(--rose); }
+    .c .q { font:700 clamp(10px,1.45vw,16px) "IBM Plex Sans Condensed",system-ui,sans-serif; color:var(--rose); text-align:right; min-height:18px; }
+    .c .t { font:700 clamp(12px,2.1vw,25px) "IBM Plex Sans Condensed",system-ui,sans-serif; color:#2F3B1C; text-align:right; }
+    .c.jump { background:#FBF8F1; border:2px dashed var(--rose); }
+    .c.start { outline:2px solid var(--rose); outline-offset:-2px; }
+    body.qonly .c:not(.fin) .t { display:none; }
+    body.qonly .c .q { color:#4B1528; font-size:clamp(12px,2.1vw,25px); min-height:0; margin-top:auto; }
+    .ctl button[aria-pressed="true"] { background:var(--pale); border-color:var(--rose); }
+    .c.fin { background:var(--olive-d); } .c.fin .id, .c.fin .t, .c.fin .q { color:#fff; }
+    .zero { display:flex; gap:14px; align-items:center; font-size:20px; color:var(--ink2); }
+    .zero .c { width:90px; }
+    .board { position:relative; isolation:isolate; }
+    #sl { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:1; overflow:visible; }
+    .c .id, .c .q, .c .t { position:relative; z-index:2; }
+    .c.dark .id, .c.dark .id .up, .c.dark .id .dn, .c.dark .q, .c.dark .t, body.qonly .c.dark .q { color:#fff; }
+    @media (max-width:560px){ .c .q { display:none; } .c .id { font-size:9px; } }
+  </style>
+  <div class="board" id="board"></div>
+  <div class="zero"><div class="c" id="c0"><div class="id"><span>0</span></div><div class="q"></div><div class="t"></div></div>Square 0 (off the board)</div>
+
+  <style>
+    .sum { display:flex; flex-wrap:wrap; gap:12px; justify-content:center; text-align:center; }
+    .box { background:#FBF8F1; border:1px solid var(--dusty); border-radius:14px; padding:12px 18px; min-width:200px; }
+    .box .l { font-size:18px; color:var(--ink2); }
+    .box .v { font:700 clamp(30px,4vw,46px) "IBM Plex Sans Condensed",system-ui,sans-serif; color:var(--olive-d); }
+    .box .v.r { color:var(--rose); }
+    .key { font-size:13px; color:var(--ink2); text-align:center; }
+    .key b { font-family:"IBM Plex Sans Condensed",system-ui,sans-serif; }
+  </style>
+</div>
+
+<script>
+{
+const moves = [
+  [38,2,3,14,5,6],[2,3,14,5,6,7],[3,14,5,6,7,8],[14,5,6,7,8,31],[5,6,7,8,31,10],[6,7,8,31,10,11],
+  [7,8,31,10,11,12],[8,31,10,11,12,13],[31,10,11,12,13,14],[10,11,12,13,14,15],[11,12,13,14,15,6],
+  [12,13,14,15,6,17],[13,14,15,6,17,18],[14,15,6,17,18,19],[15,6,17,18,19,20],[6,17,18,19,20,42],
+  [17,18,19,20,42,22],[18,19,20,42,22,23],[19,20,42,22,23,24],[20,42,22,23,24,25],[42,22,23,24,25,26],
+  [22,23,24,25,26,27],[23,24,25,26,27,84],[24,25,26,27,84,29],[25,26,27,84,29,30],[26,27,84,29,30,31],
+  [27,84,29,30,31,32],[84,29,30,31,32,33],[29,30,31,32,33,34],[30,31,32,33,34,35],[31,32,33,34,35,44],
+  [32,33,34,35,44,37],[33,34,35,44,37,38],[34,35,44,37,38,39],[35,44,37,38,39,40],[44,37,38,39,40,41],
+  [37,38,39,40,41,42],[38,39,40,41,42,43],[39,40,41,42,43,44],[40,41,42,43,44,45],[41,42,43,44,45,46],
+  [42,43,44,45,46,47],[43,44,45,46,47,26],[44,45,46,47,26,11],[45,46,47,26,11,50],[46,47,26,11,50,67],
+  [47,26,11,50,67,52],[26,11,50,67,52,53],[11,50,67,52,53,54],[50,67,52,53,54,55],[67,52,53,54,55,53],
+  [52,53,54,55,53,57],[53,54,55,53,57,58],[54,55,53,57,58,59],[55,53,57,58,59,60],[53,57,58,59,60,61],
+  [57,58,59,60,61,19],[58,59,60,61,19,63],[59,60,61,19,63,60],[60,61,19,63,60,65],[61,19,63,60,65,66],
+  [19,63,60,65,66,67],[63,60,65,66,67,68],[60,65,66,67,68,69],[65,66,67,68,69,70],[66,67,68,69,70,91],
+  [67,68,69,70,91,72],[68,69,70,91,72,73],[69,70,91,72,73,74],[70,91,72,73,74,75],[91,72,73,74,75,76],
+  [72,73,74,75,76,77],[73,74,75,76,77,78],[74,75,76,77,78,79],[75,76,77,78,79,100],[76,77,78,79,100,81],
+  [77,78,79,100,81,82],[78,79,100,81,82,83],[79,100,81,82,83,84],[100,81,82,83,84,85],[81,82,83,84,85,86],
+  [82,83,84,85,86,24],[83,84,85,86,24,88],[84,85,86,24,88,89],[85,86,24,88,89,90],[86,24,88,89,90,91],
+  [24,88,89,90,91,92],[88,89,90,91,92,73],[89,90,91,92,73,94],[90,91,92,73,94,75],[91,92,73,94,75,96],
+  [92,73,94,75,96,97],[73,94,75,96,97,78],[94,75,96,97,78,99],[75,96,97,78,99,100],[96,97,78,99,100,95],
+  [97,78,99,100,96,96],[78,99,100,97,97,97],[99,100,98,98,98,98],[100,99,99,99,99,99],
+  [100,100,100,100,100,100]
+];
+const N = 100, MAXN = 120;           // slider 0..120 rolls, 121 = every roll (F)
+const special = {}; for (let s = 1; s <= 99; s++) { const t = moves[s - 1][0]; if (t !== s) special[s] = t; }
+
+// F = (I - Q)^-1 (Gauss-Jordan)
+const Qm = Array.from({length:N}, () => new Float64Array(N));
+for (let k = 0; k < N; k++) for (const j of moves[k]) if (j < N) Qm[k][j] += 1/6;
+const A = Array.from({length:N}, (_, r) => { const row = new Float64Array(2*N); for (let c = 0; c < N; c++) row[c] = (r === c) - Qm[r][c]; row[N + r] = 1; return row; });
+for (let c = 0; c < N; c++) { let p = c; for (let r = c + 1; r < N; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r; [A[c], A[p]] = [A[p], A[c]];
+  const d = A[c][c]; for (let x = 0; x < 2*N; x++) A[c][x] /= d;
+  for (let r = 0; r < N; r++) if (r !== c && A[r][c]) { const f = A[r][c]; for (let x = 0; x < 2*N; x++) A[r][x] -= f * A[c][x]; } }
+const F = A.map(r => r.slice(N));
+
+let dist = [], sums = [], cnts = [];
+const FRAC_MAX = 4;
+function compute(start) {
+  dist = []; sums = [];
+  let v = new Float64Array(101); v[start] = 1;
+  let s = new Float64Array(100); for (let k = 0; k < 100; k++) s[k] = v[k];
+  let c = new Array(101).fill(0); c[start] = 1; cnts = [c];
+  for (let n = 1; n <= FRAC_MAX; n++) { const nc = new Array(101).fill(0); for (let k = 0; k < 100; k++) if (c[k]) for (const j of moves[k]) nc[j] += c[k]; c = nc; cnts.push(c); }
+  dist.push(v); sums.push(s);
+  for (let n = 1; n <= MAXN; n++) {
+    const nx = new Float64Array(101);
+    for (let k = 0; k <= 100; k++) if (v[k]) { if (k === 100) { nx[100] += v[k]; continue; } for (const j of moves[k]) nx[j] += v[k] / 6; }
+    v = nx; const s2 = new Float64Array(100); for (let k = 0; k < 100; k++) s2[k] = s[k] + v[k]; s = s2;
+    dist.push(v); sums.push(s);
+  }
+}
+
+// board (square 1 bottom-left, rows alternate direction)
+const pos = sq => { const z = sq - 1, r = Math.floor(z / 10), c = z % 10; return { row: 9 - r, col: r % 2 === 0 ? c : 9 - c }; };
+const order = []; for (let sq = 1; sq <= 100; sq++) order.push(sq);
+order.sort((a, b) => { const A = pos(a), B = pos(b); return A.row - B.row || A.col - B.col; });
+const board = document.getElementById('board'), cells = { 0: document.getElementById('c0') };
+for (const sq of order) {
+  const el = document.createElement('div'); el.className = 'c';
+  const sp = special[sq];
+  const tag = sq === 100 ? '<i>finish</i>' : '';
+  el.innerHTML = `<div class="id"><span>${sq}</span>${tag}</div><div class="q"></div><div class="t"></div>`;
+  if (sp !== undefined) el.classList.add('jump');
+  if (sq === 100) el.classList.add('fin');
+  board.appendChild(el); cells[sq] = el;
+}
+
+
+// ladders and snakes drawn over the board
+const SVGNS = 'http://www.w3.org/2000/svg';
+const svg = document.createElementNS(SVGNS, 'svg'); svg.id = 'sl'; board.appendChild(svg);
+function drawSL() {
+  const br = board.getBoundingClientRect(); svg.setAttribute('viewBox', `0 0 ${br.width} ${br.height}`); svg.innerHTML = '';
+  const ctr = sq => { const r = cells[sq].getBoundingClientRect(); return [r.left - br.left + r.width / 2, r.top - br.top + r.height / 2, r.width]; };
+  const mk = (tag, at) => { const e = document.createElementNS(SVGNS, tag); for (const k in at) e.setAttribute(k, at[k]); svg.appendChild(e); return e; };
+  for (const a in special) {
+    const b = special[a]; const [x1, y1, w] = ctr(+a), [x2, y2] = ctr(b);
+    const dx = x2 - x1, dy = y2 - y1, L = Math.hypot(dx, dy), ux = dx / L, uy = dy / L, px = -uy, py = ux;
+    mk('line', { x1, y1, x2, y2, stroke: b > a ? '#4F5E36' : '#8E4553', 'stroke-width': Math.max(3, w * 0.07), 'stroke-linecap': 'round', opacity: .45 });
+  }
+}
+drawSL(); window.addEventListener('resize', drawSL);
+if (window.ResizeObserver) new ResizeObserver(drawSL).observe(board);
+
+const state = { start: 1, n: 0, timer: null, totals: false };
+const sel = document.getElementById('start');
+for (let s = 0; s < 100; s++) sel.add(new Option(s === 0 ? '0 (off board)' : (special[s] !== undefined ? `${s} (what if)` : String(s)), s));
+sel.value = 1;
+
+const sup = x => String(x).split('').map(c => '⁰¹²³⁴⁵⁶⁷⁸⁹'[+c]).join('');
+const ramp = (a, b, f) => { f = Math.max(0, Math.min(1, f)); return `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * f)).join(',')})`; };
+function render() {
+  const n = state.n, inf = n > MAXN;
+  const S = inf ? F[state.start] : sums[n], D = dist[Math.min(n, MAXN)];
+  let max = 0; for (let k = 0; k < 100; k++) if (S[k] > max) max = S[k];
+  let qmax = 1e-9; if (!inf) for (let k = 0; k < 100; k++) if (D[k] > qmax) qmax = D[k];
+  for (let k = 0; k < 100; k++) {
+    const el = cells[k]; if (!el) continue;
+    el.classList.toggle('start', k === state.start);
+    const t = S[k], q = inf ? 0 : D[k];
+    el.querySelector('.t').textContent = t >= 0.005 ? t.toFixed(2) : '';
+    let qs = '';
+    if (!inf && n === 0) qs = k === state.start ? '1' : '';
+    else if (!inf && n >= 1 && n <= FRAC_MAX) { const cc = cnts[n][k]; if (cc) qs = `${cc}/${6 ** n}`; }
+    else if (q >= 0.0005) qs = q.toFixed(3);
+    el.querySelector('.q').textContent = qs;
+    let lvl = -1;
+    if (state.totals) { if (t >= 0.005) lvl = Math.pow(t / Math.max(1, max), 0.7); el.style.background = lvl < 0 ? '#FBF8F1' : ramp([238,242,226], [86,104,56], lvl); }
+    else { if (qs) lvl = Math.pow(q / qmax, 0.9); if (!inf && n <= FRAC_MAX && qs) lvl = Math.pow((n === 0 ? 1 : cnts[n][k] / 6 ** n) / qmax, 0.9);
+      el.style.background = lvl < 0 ? '#FBF8F1' : ramp([250,240,241], [140,58,74], lvl); }
+    el.classList.toggle('dark', lvl > 0.6);
+  }
+  const done = inf ? 1 : D[100];
+  cells[100].querySelector('.t').textContent = '';
+  cells[100].querySelector('.q').textContent = '';
+  const tot = Array.from(S).reduce((a, b) => a + b, 0);
+
+  document.getElementById('avg').textContent = Array.from(S).reduce((a, b) => a + b, 0).toFixed(2);
+  document.getElementById('avgl').textContent = inf ? 'Average rolls to finish (F)' : `Average rolls counted up to roll ${n}`;
+
+  document.getElementById('slider').value = n;
+  document.getElementById('nlab').textContent = inf ? 'n = ∞ (F)' : `n = ${n}`;
+  document.getElementById('title').innerHTML = inf ? 'Every roll added: <span>F</span>' : n === 0 ? 'Start: <span>I</span>' : `I + Q + … + <span>Q${sup(n)}</span>`;
+}
+function stop() { clearInterval(state.timer); state.timer = null; document.getElementById('play').innerHTML = '&#9654; Play'; }
+document.getElementById('play').addEventListener('click', () => {
+  if (state.timer) { stop(); return; }
+  if (state.n > MAXN) state.n = 0;
+  document.getElementById('play').innerHTML = '&#10074;&#10074; Pause';
+  state.timer = setInterval(() => { state.n++; render(); if (state.n > MAXN) stop(); }, state.n < 10 ? 700 : 260);
+});
+document.getElementById('tog').addEventListener('click', e => { state.totals = !state.totals; document.body.classList.toggle('qonly', !state.totals); e.target.setAttribute('aria-pressed', state.totals); e.target.textContent = state.totals ? 'Hide totals' : 'Show totals'; render(); });
+document.getElementById('slider').addEventListener('input', e => { stop(); state.n = +e.target.value; render(); });
+sel.addEventListener('change', e => { stop(); state.start = +e.target.value; compute(state.start); state.n = 0; render(); });
+compute(state.start); render();
+}
+</script>
+</body>
+</html>
